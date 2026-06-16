@@ -1,0 +1,45 @@
+# Build directories
+/build/
+/cmake-build-*/
+/out/
+
+# Compiled Object files
+*.o
+*.obj
+
+# Compiled Static libraries
+*.a
+*.lib
+
+# Compiled Shared libraries
+*.so
+*.dll
+*.dylib
+
+# Executables
+server
+*.exe
+
+# Logs
+*.log
+*.log.*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Backup files
+*.bak
+*.tmp
+
+# Core dumps
+core
+core.*
+www/bigfile.bin
