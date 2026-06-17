@@ -37,7 +37,7 @@ void TcpConnection::connectEstablished() {
 void TcpConnection::connectDestroyed() {
     if (destroyed_.exchange(true)) return;
 
-    cancelIdleTimer();  // 【优化】取消定时器，避免 EventLoop 持有 shared_ptr
+    cancelIdleTimer();  // 取消定时器，避免 EventLoop 持有 shared_ptr
 
     if (state_ == State::Connected) {
         setState(State::Disconnected);
@@ -48,6 +48,10 @@ void TcpConnection::connectDestroyed() {
     if (connectionCallback_) {
         connectionCallback_(guardThis);
     }
+
+    // 在 Socket 关闭 fd 之前显式析构 Channel。
+    // 这样即使将来调整成员顺序，也不会出现 "fd 已被复用，旧 Channel 才析构" 的隐患。
+    channel_.reset();
 }
 
 void TcpConnection::handleRead() {

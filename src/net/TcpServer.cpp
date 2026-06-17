@@ -10,23 +10,32 @@ TcpServer::TcpServer(EventLoop* loop, int port)
 }
 
 TcpServer::~TcpServer() {
-    // 1. 向每个连接所属的 IO 线程投递 connectDestroyed 任务。
-    //    connectDestroyed 内部会调用 channel_->disableAll()（epoll_ctl DEL），
-    //    必须在 channel 注册的 IO 线程执行，不能在本线程直接调用。
-    for (auto& pair : connections_) {
-        TcpConnectionPtr conn(pair.second);
+    // 1. 先把连接所有权从 map 中移出。
+    //    如果等 threadPool_.reset() 之后再清理 connections_，
+    //    Channel 的析构会发生在所属 EventLoop/Poller 已被销毁之后，
+    //    导致 loop_->removeChannel() 访问悬空指针（use-after-free）。
+    std::vector<TcpConnectionPtr> conns;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto& pair : connections_) {
+            conns.emplace_back(std::move(pair.second));
+        }
+        connections_.clear();
+    }
+
+    // 2. 在每个连接所属的 IO 线程执行 connectDestroyed，
+    //    并让 shared_ptr 在 lambda 结束时才析构，从而保证 TcpConnection/Channel
+    //    的析构发生在正确的 IO 线程、且 EventLoop/Poller 仍然存活。
+    for (auto& conn : conns) {
         EventLoop* ioLoop = conn->getLoop();
-        ioLoop->runInLoop([conn]() {
+        ioLoop->runInLoop([conn = std::move(conn)]() mutable {
             conn->connectDestroyed();
+            // conn 在此析构，Channel 随 TcpConnection 一起在该 IO 线程销毁
         });
     }
 
-    // 2. 停止 IO 线程池并 join 所有线程，确保上面投递的任务都被执行完。
-    //    同时避免在后续清理 connections_ 时仍有 IO 线程并发访问 map。
+    // 3. 停止并 join IO 线程池，确保上面的 lambda 全部执行完毕。
     threadPool_.reset();
-
-    // 3. 清空连接表。
-    connections_.clear();
 }
 
 void TcpServer::start() {

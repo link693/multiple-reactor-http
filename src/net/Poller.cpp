@@ -67,15 +67,22 @@ void Poller::updateChannel(Channel* channel) {
 // epoll_ctl
 // 从 epoll 和映射表彻底删除（通常 Channel 析构前调用）
 void Poller::removeChannel(Channel* channel) {
-    if (!channel || channel->fd() < 0) {  // 【新增】无效 fd 直接返回
+    if (!channel || channel->fd() < 0) {  // 无效 fd 直接返回
         return;
     }
 
     int fd = channel->fd();
     auto it = channels_.find(fd);
-    if (it != channels_.end())
+    // 关键：必须确认 map 中记录的 Channel 确实是当前对象，才能删除。
+    // 否则 fd 被复用后，旧 Channel 析构会误删新 Channel，导致新连接事件丢失。
+    if (it != channels_.end() && it->second == channel)
     {
-        epoll_ctl(epollfd_, EPOLL_CTL_DEL, fd, nullptr);
+        if (::epoll_ctl(epollfd_, EPOLL_CTL_DEL, fd, nullptr) < 0) {
+            // ENOENT 表示已经被删过，可忽略
+            if (errno != ENOENT) {
+                perror("Poller::removeChannel epoll_ctl DEL");
+            }
+        }
         channels_.erase(it);
     }
 }
